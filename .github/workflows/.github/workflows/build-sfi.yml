@@ -1,0 +1,33 @@
+name: Build sing-box SFI (iOS)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-sfi:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout sing-box-for-apple
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box-for-apple
+          submodules: recursive
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Libbox.xcframework and SFI archive
+        run: |
+          make lib_install
+          make archive_ios
+        # Si lib_install n'est pas la cible exacte dans ta version, vérifie le Makefile du dépôt
+
+      - name: Upload SFI.xcarchive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SFI-xcarchive
+          path: build/SFI.xcarchive
+          retention-days: 7
