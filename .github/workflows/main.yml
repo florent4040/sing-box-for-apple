@@ -17,17 +17,36 @@ jobs:
         with:
           go-version: '1.24'
 
-      - name: Show Makefile
-        run: cat Makefile
-
-      - name: Build SFI
+      - name: Build SFI and show errors
         run: |
-          make build_ios CONFIGURATION=Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
-        continue-on-error: true
-        id: build
+          set -o pipefail
+          make build_ios CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+          EXIT_CODE=$?
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== LIGNES ERROR ==="
+            grep -i -C 4 "error:" build.log || true
+            echo "=== 50 DERNIERES LIGNES ==="
+            tail -n 50 build.log
+            exit $EXIT_CODE
+          fi
 
-      - name: Print exact errors
-        if: steps.build.outcome == 'failure'
+      - name: Package .app into .ipa
         run: |
-          grep -n -C 5 "error:" build.log || tail -n 40 build.log
-          exit 1
+          mkdir -p ipa_out/Payload
+          APP_PATH=$(find . -name "*.app" -path "*/Build/Products/*" -o -name "*.app" -path "./build/*" | head -n 1)
+          echo "APP_PATH=$APP_PATH"
+          if [ -n "$APP_PATH" ]; then
+            cp -R "$APP_PATH" ipa_out/Payload/
+            (cd ipa_out && zip -r ../SFI-unsigned.ipa Payload)
+          fi
+
+      - name: Upload IPA and build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SFI-ipa-and-logs
+          path: |
+            SFI-unsigned.ipa
+            build.log
+          if-no-files-found: ignore
+          retention-days: 7
