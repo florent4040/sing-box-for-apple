@@ -12,38 +12,22 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Detect Go version and install
+      - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.24'
 
-      - name: Inspect Makefile targets
-        run: |
-          grep -E '^[a-zA-Z0-9_-]+:' Makefile || true
+      - name: Show Makefile
+        run: cat Makefile
 
-      - name: Build Libbox and SFI
+      - name: Build SFI
         run: |
-          set -e
-          LIB_TARGET=$(grep -E '^(lib_install|build_lib|libbox):' Makefile | head -n1 | cut -d: -f1)
-          IOS_TARGET=$(grep -E '^(archive_ios|build_ios|ios_archive|ipa):' Makefile | head -n1 | cut -d: -f1)
-          echo "Detected LIB_TARGET=$LIB_TARGET"
-          echo "Detected IOS_TARGET=$IOS_TARGET"
-          if [ -n "$LIB_TARGET" ]; then
-            make "$LIB_TARGET"
-          fi
-          if [ -n "$IOS_TARGET" ]; then
-            make "$IOS_TARGET"
-          else
-            xcodebuild -project sing-box.xcodeproj -scheme SFI -configuration Release -sdk iphoneos -archivePath build/SFI.xcarchive archive CODE_SIGNING_ALLOWED=NO
-          fi
+          make build_ios CONFIGURATION=Release CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build.log
+        continue-on-error: true
+        id: build
 
-      - name: Upload build artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SFI-build-output
-          path: |
-            build/**
-            *.xcarchive
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: Print exact errors
+        if: steps.build.outcome == 'failure'
+        run: |
+          grep -n -C 5 "error:" build.log || tail -n 40 build.log
+          exit 1
