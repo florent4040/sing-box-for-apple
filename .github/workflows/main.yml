@@ -8,24 +8,42 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           submodules: recursive
 
-      - name: Setup Go
+      - name: Detect Go version and install
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-          cache: true
+          go-version: '1.24'
 
-      - name: Build Libbox and SFI archive
+      - name: Inspect Makefile targets
         run: |
-          make lib_install
-          make archive_ios
+          grep -E '^[a-zA-Z0-9_-]+:' Makefile || true
 
-      - name: Upload SFI.xcarchive
+      - name: Build Libbox and SFI
+        run: |
+          set -e
+          LIB_TARGET=$(grep -E '^(lib_install|build_lib|libbox):' Makefile | head -n1 | cut -d: -f1)
+          IOS_TARGET=$(grep -E '^(archive_ios|build_ios|ios_archive|ipa):' Makefile | head -n1 | cut -d: -f1)
+          echo "Detected LIB_TARGET=$LIB_TARGET"
+          echo "Detected IOS_TARGET=$IOS_TARGET"
+          if [ -n "$LIB_TARGET" ]; then
+            make "$LIB_TARGET"
+          fi
+          if [ -n "$IOS_TARGET" ]; then
+            make "$IOS_TARGET"
+          else
+            xcodebuild -project sing-box.xcodeproj -scheme SFI -configuration Release -sdk iphoneos -archivePath build/SFI.xcarchive archive CODE_SIGNING_ALLOWED=NO
+          fi
+
+      - name: Upload build artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SFI-xcarchive
-          path: build/SFI.xcarchive
+          name: SFI-build-output
+          path: |
+            build/**
+            *.xcarchive
+          if-no-files-found: ignore
           retention-days: 7
